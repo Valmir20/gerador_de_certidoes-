@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gerador de certidões</title>
+<meta name="claude:search" content="Formulário para oficial de justiça redigir certidões de citação e intimação. Escolha o ato e o resultado, preencha os dados e copie o texto pronto.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* uma coluna: escolhas, dados, certidão */
+:root{--bg:#eef0f3;--card:#fff;--fg:#172033;--mut:#55607a;--line:#c5cbd8;--ac:#1f4e8c;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141c;--card:#1a2030;--fg:#e8ebf2;--mut:#a3adc4;--line:#38425a;--ac:#8db8f5;--on:#0d1626;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10141c;--card:#1a2030;--fg:#e8ebf2;--mut:#a3adc4;--line:#38425a;--ac:#8db8f5;--on:#0d1626;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:17px/1.5 system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px}
+h1{font:600 26px Georgia,serif;margin:0}
+label,legend{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
+input,select,textarea,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:11px;width:100%;box-sizing:border-box;min-width:0}
+button{cursor:pointer}
+.p{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#out{font-family:Georgia,serif;min-height:320px;line-height:1.6}
+p{margin:0;font-size:14px;color:var(--mut)}
+:focus-visible{outline:3px solid var(--ac)}
+</style>
+<main>
+<h1>Gerador de certidões</h1>
+<div class="two">
+<div><label for="ato">Ato</label><select id="ato"><option value="c">Citação</option><option value="i">Intimação</option></select></div>
+<div><label for="res">Resultado</label><select id="res">
+<option value="ok">Cumprido, assinou</option><option value="rec">Recusou assinar</option><option value="aus">Não encontrado</option><option value="mud">Mudou-se</option><option value="ocu">Suspeita de ocultação</option></select></div>
+</div>
+<div><label for="proc">Número do processo</label><input id="proc"></div>
+<div><label for="nome">Nome do destinatário</label><input id="nome"></div>
+<div data-r="ok rec"><label for="rg">Documento de identidade e órgão emissor (se possível)</label><input id="rg" placeholder="ex.: RG 0000000, SSP/SP"></div>
+<div data-r="rec"><label for="cf">Contrafé (cópia do mandado)</label><select id="cf"><option value="recebeu">Recebeu</option><option value="recusou">Recusou receber</option></select></div>
+<div><label for="end">Endereço da diligência</label><input id="end"></div>
+<div class="two"><div><label for="data">Data</label><input id="data" type="date"></div><div><label for="hora">Hora</label><input id="hora" type="time"></div></div>
+<button id="agora" type="button">Usar data e hora de agora</button>
+<div data-r="aus mud ocu"><label for="info">Quem informou ou atendeu (nome e relação)</label><input id="info" placeholder="ex.: José, vizinho"></div>
+<div data-r="ocu" class="two"><div><label for="rd">Data do retorno</label><input id="rd" type="date"></div><div><label for="rh">Hora do retorno</label><input id="rh" type="time"></div></div>
+<div><label for="ant" id="antl">Tentativas anteriores (opcional)</label><input id="ant" placeholder="ex.: 21/12/2026 às 9h e 22/12/2026 às 18h"></div>
+<div><label for="prop">Proposta de acordo feita pela parte (se houver)</label><input id="prop"></div>
+<div><label for="obs">Observações (opcional)</label><textarea id="obs" rows="2"></textarea></div>
+<div class="two"><div><label for="cid">Cidade</label><input id="cid"></div><div><label for="of">Nome do oficial</label><input id="of"></div></div>
+<button id="editar" type="button">Editar palavras do modelo</button>
+<div id="painel" hidden style="display:grid;gap:10px">
+<div><label for="mod">Modelo deste ato e resultado</label><textarea id="mod" rows="14"></textarea></div>
+<p>Não apague o que está entre chaves, como {nome}: é onde entram os dados. {extras} traz tentativas e observações. Não escreva dados reais no modelo.</p>
+<button class="p" id="salvar" type="button">Salvar modelo</button>
+<div class="two"><button id="padrao" type="button">Restaurar original</button><button id="fechar" type="button">Fechar</button></div>
+<p id="aviso" aria-live="polite"></p>
+</div>
+<div><label for="out">Certidão (pode editar antes de copiar)</label><textarea id="out"></textarea></div>
+<p id="falta" aria-live="polite"></p>
+<button class="p" id="copiar" type="button">Copiar certidão</button>
+<button id="limpar" type="button">Nova certidão</button>
+<p>Modelo para teste: revise cada texto e confira as exigências do seu tribunal antes de usar. Ficam salvos neste aparelho só a cidade, o nome do oficial e os modelos editados.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), L='__________';
+const v=id=>$(id).value.trim();
+const dt=s=>s?s.split('-').reverse().join('/'):L, hr=s=>s?s.replace(':','h'):L;
+let meus={};
+try{meus=JSON.parse(localStorage.getItem('modelos'))||{}}catch(_){}
+const chave=()=>v('ato')+'_'+v('res');
+function original(){
+  const r=v('res'), c=v('ato')==='c', verbo=c?'CITEI':'INTIMEI', inf=c?'CITAR':'INTIMAR';
+  const corpo={
+   ok:` e ali ${verbo} {nome}{documento}, de todo o conteúdo do mandado, que li, entregando-lhe a contrafé, que foi aceita, com nota de ciente no mandado.{extras}`,
+   rec:` e ali ${verbo} {nome}{documento}, de todo o conteúdo do mandado, que li, oferecendo-lhe a contrafé, que a pessoa destinatária {contrafe}. A pessoa destinatária se recusou a apor a nota de ciente.{extras}`,
+   aus:` e DEIXEI DE ${inf} {nome}, por não encontrar a pessoa no local, conforme informação de {informante}.{extras}\n\nDiante do exposto, devolvo o mandado para os devidos fins.`,
+   mud:` e DEIXEI DE ${inf} {nome}, pois fui informado por {informante} de que a pessoa se mudou do local.{extras}\n\nDiante do exposto, devolvo o mandado para os devidos fins.`,
+   ocu:` à procura de {nome}, sem encontrar a pessoa. Havendo suspeita de ocultação, após procurá-la por duas vezes ou mais, intimei {informante} de que voltaria em {data_retorno}, às {hora_retorno}, a fim de efetuar a ${c?'citação':'intimação'} por hora certa.{extras}`
+  }[r];
+  return 'CERTIDÃO\n\nProcesso nº {processo}\n\nCertifico que, em cumprimento ao mandado, em {data}, às {hora}, dirigi-me ao endereço {endereco}'+corpo+'\n\nO referido é verdade e dou fé.\n\n{cidade}, {data}.\n\n\n{oficial}\nOficial de Justiça';
+}
+function gerar(){
+  const r=v('res');
+  document.querySelectorAll('[data-r]').forEach(e=>e.hidden=!e.dataset.r.split(' ').includes(r));
+  $('antl').textContent=r==='ocu'?'Tentativas anteriores (datas e horas)':'Tentativas anteriores (opcional)';
+  let extras='';
+  if(v('ant')) extras+=`\n\nTentativas anteriores: ${v('ant')}.`;
+  if(v('obs')) extras+=`\n\nObservações: ${v('obs')}`;
+  if(v('prop')) extras+=`\n\nProposta de autocomposição apresentada: ${v('prop')}.`;
+  const d={documento:v('rg')?`, documento de identidade ${v('rg')}`:'',contrafe:$('cf').value==='recusou'?'se recusou a receber':'recebeu',processo:v('proc')||L,nome:v('nome')||L,endereco:v('end')||L,data:dt(v('data')),hora:hr(v('hora')),informante:v('info')||L,data_retorno:dt(v('rd')),hora_retorno:hr(v('rh')),cidade:v('cid')||L,oficial:v('of')||L,extras};
+  const t=(meus[chave()]||original()).replace(/\{(\w+)\}/g,(m,k)=>k in d?d[k]:m);
+  $('out').value=t;
+  const req=['proc','nome','end','data','hora','cid','of'];
+  if(['aus','mud','ocu'].includes(r)) req.push('info');
+  if(r==='ocu') req.push('rd','rh','ant');
+  const f=req.filter(i=>!v(i)).length;
+  $('falta').textContent=f?`Campos ainda em branco: ${f}`:'';
+  $('copiar').textContent='Copiar certidão';
+}
+document.querySelector('main').addEventListener('input',e=>{if(e.target.id==='mod')return;
+  if(e.target.id==='ato'||e.target.id==='res')abrir(!$('painel').hidden);
+  if(e.target.id!=='out'){gerar()}else{$('copiar').textContent='Copiar certidão'}
+  try{localStorage.setItem('of',JSON.stringify([v('cid'),v('of')]))}catch(_){}});
+$('agora').onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');$('data').value=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;$('hora').value=`${p(d.getHours())}:${p(d.getMinutes())}`;gerar()};
+$('copiar').onclick=()=>{const o=$('out'),sel=()=>{o.focus();o.select();$('copiar').textContent='Texto selecionado: copie pelo menu'};
+  try{navigator.clipboard.writeText(o.value).then(()=>$('copiar').textContent='Copiado',sel)}catch(_){sel()}};
+$('limpar').onclick=()=>{['proc','nome','end','data','hora','info','rd','rh','ant','obs','rg','prop'].forEach(i=>$(i).value='');gerar();scrollTo(0,0)};
+function abrir(sim){$('painel').hidden=!sim;$('painel').style.display=sim?'grid':'none';$('mod').value=meus[chave()]||original();$('aviso').textContent=''}
+function guardar(msg){try{localStorage.setItem('modelos',JSON.stringify(meus));$('aviso').textContent=msg}catch(_){$('aviso').textContent='Vale só até fechar a página: este navegador não permitiu salvar.'}gerar()}
+$('editar').onclick=()=>abrir($('painel').hidden);
+$('fechar').onclick=()=>abrir(false);
+$('salvar').onclick=()=>{meus[chave()]=$('mod').value;guardar('Modelo salvo.')};
+$('padrao').onclick=()=>{delete meus[chave()];$('mod').value=original();guardar('Texto original restaurado.')};
+abrir(false);
+try{const s=JSON.parse(localStorage.getItem('of'));if(s){$('cid').value=s[0];$('of').value=s[1]}}catch(_){}
+gerar();
+</script>
